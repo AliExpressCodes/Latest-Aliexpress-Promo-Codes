@@ -15,7 +15,8 @@ document.querySelectorAll('nav a').forEach(a=>a.addEventListener('click',()=>{
   if(regions.some(x=>x.id===key)){region.value=key;resetResult()}
 }));
 function alignRegion(){
-  const key=location.hash.slice(1);
+  const fragment=location.hash.slice(1);
+  const key=document.getElementById(fragment)?.closest('section')?.querySelector('h3[id]')?.id||fragment;
   if(regions.some(x=>x.id===key)){region.value=key;resetResult()}
 }
 alignRegion();

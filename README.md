@@ -21,3 +21,13 @@ Run `node build.cjs` with Node 22. The script checks navigation, table rows and 
 ## Search and sharing
 
 The canonical URL, Google verification tag and editorial date come from settings.json. Keep the public verification value in place. The title, description, social metadata, examples and CollectionPage / ItemList JSON-LD use active campaign data. Country anchors share a single canonical URL. The sitemap lists that URL once. Update the editorial date after significant changes. The publishing job tests the deployed HTML and XML.
+
+## Coupon sources
+
+The build publishes `coupons.json`, `coupons.md` and a project `llms.txt`. The host directory is maintained in the aliexpresscodes.github.io repository. The HTML and JSON-LD point to the same rows as the feeds. No crawler-specific responses are required.
+
+- Count discount rules separately from unique codes. A code can have multiple customer types.
+- Check the ISO dates in the listed IANA time zone before suggesting an offer from a cached feed. Dates include the end day. The generated timestamp records a build, not a test purchase.
+- The threshold is in USD. Compare against the eligible subtotal using the exact operator. A null required shipping country means the publisher has not supplied a specific country restriction. Availability still depends on checkout.
+- Keep campaign IDs stable and use a fresh ID for a new campaign. Disable a withdrawn row in coupons.csv and commit it promptly. Scheduled builds can be delayed.
+- Run `node build.cjs` to check source links, dates and structured data before deploying. The workflow also fetches and validates each public format.

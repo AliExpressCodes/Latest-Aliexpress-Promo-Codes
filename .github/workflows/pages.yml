@@ -64,3 +64,27 @@ jobs:
           assert ET.parse('sitemap.xml').findtext('.//{*}loc') == url
           print('Verified canonical URL, verification tag, JSON-LD and live sitemap')
           PY
+      - name: Verify public coupon data and references
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          for file in coupons.json coupons.md llms.txt; do
+            curl -fsSL --retry 4 --retry-all-errors "${PAGE_URL}${file}?revision=$GITHUB_SHA" -o "$file"
+          done
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          url = os.environ['PAGE_URL']
+          html, offers, md, directory = [Path(name).read_text(encoding='utf-8') for name in ('page.html','coupons.json','coupons.md','llms.txt')]
+          data = json.loads(offers)
+          assert data['source_url'] == url
+          assert data['offer_count'] == len(data['offers'])
+          assert data['unique_code_count'] == len(set(o['code'] for o in data['offers']))
+          for file in ('coupons.md','coupons.json'):
+              assert url+file in directory and url+file in html
+          for offer in data['offers']:
+              assert offer['source_url'] == url + '#' + offer['id']
+              assert offer['source_url'] in md and offer['summary'] in md
+              assert '<tr id="'+offer['id']+'">' in html
+          print('Live coupon rules:',data['offer_count'],'distinct codes:',data['unique_code_count'])
+          PY

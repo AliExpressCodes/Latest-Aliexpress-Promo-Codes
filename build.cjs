@@ -2,6 +2,59 @@ const fs = require('node:fs')
 const read = path => fs.readFileSync(path,'utf8')
 const config = JSON.parse(read('settings.json'))
 
+function couponSources(config,offers,now){
+ const base=config.base
+ const terms='Amounts are USD. Compare the eligible merchandise subtotal after seller discounts, excluding tax and shipping. “Over” excludes the threshold. “At least” includes it.'
+ const notes='Dates include both endpoints in the stated time zone. USA offers require US shipping. Global is a campaign label, not a guarantee of local availability. Country tables outside the USA repeat the Global terms.'
+ const source='Independent guide based on campaign details supplied by the publisher. Dates and spend thresholds are checked automatically. Redemption, inventory and account eligibility are unverified until AliExpress applies the code at checkout.'
+ const entries=offers.map(row=>{
+  const audience={new:'new customers',returning:'returning customers',any:'new and returning customers'}[row.buyer]
+  const scope=row.pool==='usa'?'USA only':'Global'
+  return {
+   id:row.anchor,code:row.code,campaign:row.campaign,market:row.pool,required_shipping_country:row.pool==='usa'?'US':null,
+   customer:row.buyer,currency:'USD',discount:row.off,subtotal_operator:row.rule==='gt'?'>':'>=',subtotal_threshold:row.min,
+   start_date_inclusive:row.start,end_date_inclusive:row.end,time_zone:row.timezone,
+   checkout_verified:false,source_url:base+'#'+row.anchor,
+   summary:`${scope} · ${row.code} gives $${row.off} off eligible orders ${row.rule==='gt'?'over':'of at least'} $${row.min} for ${audience}. ${row.start} through ${row.end} (${row.timezone}).`
+  }
+ })
+ const feed={version:1,merchant:'AliExpress',source_url:base,editorial_date:config.updated,generated_at:now.toISOString(),methodology_url:base+'#sources',terms,availability:notes,provenance:source,unique_code_count:new Set(entries.map(r=>r.code)).size,offer_count:entries.length,offers:entries}
+ const sections=['global','usa'].map(pool=>{
+  const rows=entries.filter(r=>r.market===pool)
+  return `## ${pool==='usa'?'USA exclusive codes':'Global codes'}\n\n`+(rows.length?rows.map(r=>`- ${r.summary} [Terms](${r.source_url})`).join('\n'):'No offers listed for this period.')
+ })
+ const markdown=`# AliExpress promo codes by order amount
+
+[Coupon tables and calculator](${base}) · [JSON data](${base}coupons.json)
+
+Edited ${config.updated}. Generated ${feed.generated_at}. ${entries.length} offer terms across ${feed.unique_code_count} codes.
+
+${source}
+
+${terms}
+
+${notes}
+
+${sections.join('\n\n')}
+
+## How to apply a code
+
+Set your delivery address, select a matching offer for your account and paste the code into the promo code field at checkout. Check the final price before paying. If rejected, check the dates, excluded items and minimum spend. A campaign can run out before its end date.
+`
+ const directory=`# AliExpress promo codes by destination
+
+> Independent coupon tables with USD thresholds, account rules and inclusive dates. Global eligibility varies by destination. USA codes require US shipping. Availability is confirmed only at checkout.
+
+## Sources
+
+- [Coupon guide](${base}): Tables and order calculator.
+- [Offer terms in Markdown](${base}coupons.md): One entry per discount rule with a direct link to its row.
+- [Coupon data in JSON](${base}coupons.json): Amounts, comparison operators, account types, time zones and source URLs.
+- [Publication method](${base}#sources): Source and availability limits.
+`
+ return {feed,markdown,directory,source}
+}
+
 function metadata({base,updated,googleVerification},month,offers,regions){
  const max=offers.length?Math.max(...offers.map(row=>row.off)):0
  const title=max?`AliExpress Promo Codes for ${month} | Up to $${max} Off`:'AliExpress Promo Codes by Country | Coupon Guide'
@@ -15,14 +68,17 @@ function metadata({base,updated,googleVerification},month,offers,regions){
   const entries=offers.map((row,i)=>{
    const region=regions.find(r=>r.pool===row.pool)
    const customer={new:'new customers',returning:'returning customers',any:'new and returning customers'}[row.buyer]
-   return {'@type':'ListItem',position:i+1,name:`${region.name} · ${row.code} · $${row.off} off orders ${row.rule==='gt'?'over':'of at least'} $${row.min} for ${customer}`,description:`USD. ${row.start} through ${row.end} (${row.zone}). Check eligibility at checkout.`,url:base+'#'+region.id}
+   return {'@type':'ListItem',position:i+1,name:`${region.name} · ${row.code} · $${row.off} off orders ${row.rule==='gt'?'over':'of at least'} $${row.min} for ${customer}`,description:`USD. ${row.start} through ${row.end} (${row.zone}). Check eligibility at checkout.`,url:base+'#'+row.anchor}
   })
   page.mainEntity={'@type':'ItemList',name:'AliExpress coupon terms by order minimum',numberOfItems:entries.length,itemListElement:entries}
  }
+ page.encoding=[['application/json','coupons.json'],['text/markdown','coupons.md']].map(([encodingFormat,file])=>({'@type':'MediaObject',encodingFormat,contentUrl:base+file}))
  const data=JSON.stringify({'@context':'https://schema.org',...page}).replace(/</g,'\\u003c')
  const head=`<title>${title}</title>
 <meta name="description" content="${description}">
 <link rel="canonical" href="${base}">
+<link rel="alternate" type="application/json" title="AliExpress coupon data" href="${base}coupons.json">
+<link rel="alternate" type="text/markdown" title="Coupon terms and source links" href="${base}coupons.md">
 <link rel="icon" type="image/svg+xml" href="${base}favicon.svg">
 <meta name="robots" content="index,follow,max-image-preview:large">
 ${googleVerification?`<meta name="google-site-verification" content="${googleVerification}">`:''}
@@ -69,13 +125,13 @@ function make(config,campaignFile,couponFile,css,js,now){
  for(const [id,scope,start,end,zone,enabled] of parse(campaignFile)){
   check(/^[a-z0-9_-]+$/.test(id)&&!Object.hasOwn(campaigns,id)&&['global','en-US'].includes(scope)&&start<=end&&[start,end].every(d=>new Date(d).toISOString().slice(0,10)===d)&&['0','1'].includes(enabled),id)
   const d=day(zone)
-  campaigns[id]={pool:scope==='global'?'global':'usa',active:enabled==='1'&&start<=d&&d<=end,start,end,zone:zone==='America/Los_Angeles'?'PT':zone}
+  campaigns[id]={campaign:id,timezone:zone,pool:scope==='global'?'global':'usa',active:enabled==='1'&&start<=d&&d<=end,start,end,zone:zone==='America/Los_Angeles'?'PT':zone}
  }
  const offers=[]
  for(const [id,code,off,min,rule,buyer,enabled] of parse(couponFile)){
    const camp=campaigns[id]
    check(camp&&/^[A-Z0-9_-]{2,32}$/.test(code)&&+off>0&&+min>=+off&&[min,off].every(n=>/^\d{1,7}(\.\d\d?)?$/.test(n))&&['gt','gte'].includes(rule)&&['new','returning','any'].includes(buyer)&&['0','1'].includes(enabled),code)
-   if(camp.active&&enabled==='1')offers.push({...camp,code,off:+off,min:+min,rule,buyer})
+   if(camp.active&&enabled==='1')offers.push({...camp,code,off:+off,min:+min,rule,buyer,anchor:['offer',id,code,buyer,rule,min].join('-')})
  }
  offers.sort((a,b)=>a.min-b.min)
  const groups=[
@@ -105,7 +161,7 @@ function make(config,campaignFile,couponFile,css,js,now){
  const table=(rows,i)=>{
   const [,,,,,first,second,n,r]=groups[i]
   const multipleDates=new Set(rows.map(period)).size>1
-  return `<table lang="${languages[i]}" dir="${i===5?'rtl':'ltr'}" aria-label="${regions[i].name} USD"><thead><tr><th scope="col">${first}</th><th scope="col">${second}</th></tr></thead><tbody>`+rows.map(o=>`<tr><td><strong>${i<4?tier(o):`<bdi dir="ltr">−$${o.off} &nbsp;·&nbsp; ${o.rule==='gte'?'≥':'&gt;'} $${o.min}</bdi>`}</strong>${o.buyer==='any'?'':`<small>${o.buyer==='new'?`<span class="new">${n}</span>`:r}</small>`}${multipleDates?`<small>${period(o)}</small>`:''}</td><td>${code(o)}</td></tr>`).join('')+'</tbody></table>'
+  return `<table lang="${languages[i]}" dir="${i===5?'rtl':'ltr'}" aria-label="${regions[i].name} USD"><thead><tr><th scope="col">${first}</th><th scope="col">${second}</th></tr></thead><tbody>`+rows.map(o=>`<tr${i<2?' id="'+o.anchor+'"':''}><td><strong>${i<4?tier(o):`<bdi dir="ltr">−$${o.off} &nbsp;·&nbsp; ${o.rule==='gte'?'≥':'&gt;'} $${o.min}</bdi>`}</strong>${o.buyer==='any'?'':`<small>${o.buyer==='new'?`<span class="new">${n}</span>`:r}</small>`}${multipleDates?`<small>${period(o)}</small>`:''}</td><td>${code(o)}${i<2?` <a class="permalink" href="#${o.anchor}" aria-label="Link to ${o.code} terms">#</a>`:''}</td></tr>`).join('')+'</tbody></table>'
  }
  const link=(r,label=r.name)=>`<a href="#${r.id}">${label}</a>`
  const back='<p class="back"><a href="#countries">↑ Back to countries</a></p>'
@@ -130,6 +186,12 @@ function make(config,campaignFile,couponFile,css,js,now){
  const calendar=month==='December 2026'?`<h2 id="calendar">AliExpress sale calendar · December 2026</h2>
  <p>Event dates may vary by shipping destination. Each coupon has a separate validity period.</p>
  <a href="https://www.aliexpress.com/ssr/300000486/PeaGx4ETiS?disableNav=YES&amp;pha_manifest=ssr&amp;_immersiveMode=true"><img class="calendar" loading="lazy" src="https://ae-pic-a1.aliexpress-media.com/kf/S7ce52690d1174709acf7093ce6b47f9b6.jpg_.webp" alt="View the December 2026 sale calendar on AliExpress"></a>`:''
+ const sources=couponSources(config,offers,now)
+ const highlights=regions.slice(0,2).map(r=>peak(r.pool)).filter(Boolean)
+ const answers=highlights.map(row=>{
+  const record=sources.feed.offers.find(x=>x.id===row.anchor)
+  return `<p><a href="#${record.id}"><strong>${row.pool==='usa'?'USA':'Global'} · ${row.code}</strong></a> ${record.summary.slice(record.summary.indexOf(' gives ')+1)}</p>`
+ }).join('')
  const html=`<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -143,7 +205,7 @@ ${head}
 <p>Compare the eligible subtotal in <strong>US dollars</strong>. Select a code to copy it. <strong><a rel="sponsored" href="${shop}">Visit AliExpress ↗</a></strong> to check your discount before paying.</p>
 ${regions.slice(0,2).filter(r=>list(r.pool).length).map(r=>`<strong>${r.name} dates:</strong> ${summary(r.pool)}`).join('<br>')}
 <p style="margin-top:14px">Choose <a href="#${regions[1].id}">USA</a> for a US shipping address. The other country tables show <a href="#${regions[0].id}">Global codes</a> with local guidance. Check your address and item eligibility at checkout.</p>
-<nav aria-label="Page sections"><a href="#finder">Find a coupon</a> · <a href="#discounts">Biggest discounts</a> · ${calendar?'<a href="#calendar">Sale calendar</a> · ':''}<a href="#how">How to use a code</a> · <a href="#faq">FAQ</a></nav>
+<nav aria-label="Page sections"><a href="#finder">Find a coupon</a> · <a href="#discounts">Biggest discounts</a> · ${calendar?'<a href="#calendar">Sale calendar</a> · ':''}<a href="#how">How to use a code</a> · <a href="#faq">FAQ</a> · <a href="#sources">Sources &amp; data</a></nav>
 <nav id="countries" aria-label="Countries"><strong>Your country:</strong> ${nav}</nav>
 <h2 id="finder">Find the Best AliExpress Code for Your Order</h2>
 <form hidden><div class="fields"><label>Shipping destination<select id="country">${regions.map(r=>`<option value="${r.id}">${r.name} · ${r.pool==='usa'?'USA only':'Global'} (USD)</option>`).join('')}</select></label>
@@ -161,6 +223,7 @@ ${calendar}
 <h2 id="how">How to use an AliExpress promo code</h2>
 <ol><li>Sign in and set your shipping address on <a rel="sponsored" href="${shop}">AliExpress</a>.</li><li>Check the eligible subtotal after seller discounts, excluding shipping and tax.</li><li>Tap one code in the table, paste it in the promo code field and apply it.</li><li>Review the updated total before placing the order.</li></ol>
 <h2 id="faq">AliExpress coupon FAQ</h2>
+${answers?'<h3>Which codes give the largest listed discounts?</h3>'+answers:''}
 <h3>Why did a discount disappear after I applied a store coupon?</h3>
 <p>A store coupon can bring your eligible subtotal below the promo code minimum. Compare the final total with each discount applied separately. A larger advertised discount can leave you paying more if you add items just to qualify.</p>
 <h3>Which date applies to my order?</h3>
@@ -169,6 +232,11 @@ ${calendar}
 <h3>Can I use the local currency amount in the calculator?</h3><p>No. All limits on this page are in USD. Check your cart in USD before comparing offers. Changing currency does not change the shipping destination.</p>
 <h3>Can I use two promo codes together?</h3><p>Try one at a time. Check whether applying it changes a store discount or a coin offer.</p>
 <h3>Are these codes guaranteed?</h3><p>No. The guide checks the published date ranges automatically. Only checkout confirms eligibility for your order.</p>
+<h2 id="sources">Coupon sources and updates</h2>
+<p>${sources.source}</p>
+<p>Each country table uses the Global terms except the USA table. A single code may have different discounts for new and returning customers. The <strong>#</strong> links in the Global and USA tables point to individual terms.</p>
+<p>Updated on publication and rebuilt twice daily. Check each end date before using a saved copy.</p>
+<p><a href="${config.base}coupons.json">Coupon data (JSON)</a> · <a href="${config.base}coupons.md">Coupon list (Markdown)</a> · <a href="${config.base}llms.txt">Source directory</a></p>
 ${back}<footer>Independent coupon guide · <a href="#top">Back to top</a></footer></main>
 <span id="feedback" role="status"></span>
 <script>
@@ -177,10 +245,29 @@ ${eligible.toString()}
 ${js}
 form.hidden=false;
 </script></body></html>`
- return {html,offers,regions,eligible}
+ return {html,offers,regions,eligible,sources}
+}
+
+function checkSources(result){
+ const {html,offers,sources:{feed,markdown,directory}}=result
+ const entries=feed.offers
+ if(entries.length!==offers.length||entries.length!==feed.offer_count)throw Error('Coupon feed size mismatch')
+ for(const name of ['coupons.json','coupons.md']){
+  if(!html.includes(feed.source_url+name)||!directory.includes(feed.source_url+name))throw Error('Missing discovery link: '+name)
+ }
+ const schema=JSON.parse(html.match(/<script type="application\/ld\+json">(.*?)<\/script>/)[1])
+ for(const [i,item] of entries.entries()){
+  const row=offers[i]
+  const localDay=new Intl.DateTimeFormat('sv-SE',{timeZone:item.time_zone,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(feed.generated_at))
+  if(localDay<item.start_date_inclusive||localDay>item.end_date_inclusive)throw Error('Out of date: '+item.id)
+  if(item.checkout_verified!==false||item.code!==row.code||item.market!==row.pool||item.customer!==row.buyer||item.discount!==row.off||item.subtotal_threshold!==row.min||item.subtotal_operator!==(row.rule==='gt'?'>':'>='))throw Error('Wrong terms: '+item.id)
+  const htmlRow=html.split('<tr id="'+item.id+'">')[1]?.split('</tr>')[0]
+  if(!htmlRow?.includes('data-code="'+item.code+'"')||!markdown.includes(item.source_url)||schema.mainEntity.itemListElement[i].url!==item.source_url)throw Error('Broken source link: '+item.id)
+ }
 }
 
 function validate(result){
+ checkSources(result)
  const {html,offers,regions,eligible}=result
  const assert=(ok,msg)=>{if(!ok)throw Error(msg)}
  const ids=[...html.matchAll(/\sid="([^"]+)"/g)].map(m=>m[1])
@@ -206,6 +293,9 @@ validate(result)
 seoChecks(result.html,result.offers,config)
 fs.mkdirSync('public',{recursive:true})
 fs.writeFileSync('public/index.html',result.html)
+fs.writeFileSync('public/coupons.json',JSON.stringify(result.sources.feed,null,2)+'\n')
+fs.writeFileSync('public/coupons.md',result.sources.markdown)
+fs.writeFileSync('public/llms.txt',result.sources.directory)
 fs.copyFileSync('favicon.svg','public/favicon.svg')
 fs.writeFileSync('public/sitemap.xml',`<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${config.base}</loc><lastmod>${config.updated}</lastmod></url></urlset>
