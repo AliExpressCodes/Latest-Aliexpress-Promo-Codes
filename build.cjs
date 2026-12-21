@@ -161,7 +161,7 @@ function make(config,campaignFile,couponFile,css,js,now){
  const table=(rows,i)=>{
   const [,,,,,first,second,n,r]=groups[i]
   const multipleDates=new Set(rows.map(period)).size>1
-  return `<table lang="${languages[i]}" dir="${i===5?'rtl':'ltr'}" aria-label="${regions[i].name} USD"><thead><tr><th scope="col">${first}</th><th scope="col">${second}</th></tr></thead><tbody>`+rows.map(o=>`<tr${i<2?' id="'+o.anchor+'"':''}><td><strong>${i<4?tier(o):`<bdi dir="ltr">−$${o.off} &nbsp;·&nbsp; ${o.rule==='gte'?'≥':'&gt;'} $${o.min}</bdi>`}</strong>${o.buyer==='any'?'':`<small>${o.buyer==='new'?`<span class="new">${n}</span>`:r}</small>`}${multipleDates?`<small>${period(o)}</small>`:''}</td><td>${code(o)}${i<2?` <a class="permalink" href="#${o.anchor}" aria-label="Link to ${o.code} terms">#</a>`:''}</td></tr>`).join('')+'</tbody></table>'
+  return `<table lang="${languages[i]}" dir="${i===5?'rtl':'ltr'}" aria-label="${regions[i].name} USD"><thead><tr><th scope="col">${first}</th><th scope="col">${second}</th></tr></thead><tbody>`+rows.map(o=>`<tr${i<2?' id="'+o.anchor+'"':''}><td><strong>${i<4?tier(o):`<bdi dir="ltr">−$${o.off} &nbsp;·&nbsp; ${o.rule==='gte'?'≥':'&gt;'} $${o.min}</bdi>`}</strong>${o.buyer==='any'?'':`<small>${o.buyer==='new'?`<span class="new">${n}</span>`:r}</small>`}${multipleDates?`<small>${period(o)}</small>`:''}</td><td>${code(o)}${i<2?` <a class="permalink" href="#${o.anchor}" aria-label="Link to ${o.code} terms">#</a>`:''}<div data-report="${o.campaign}:${o.code}:${o.buyer}"></div></td></tr>`).join('')+'</tbody></table>'
  }
  const link=(r,label=r.name)=>`<a href="#${r.id}">${label}</a>`
  const back='<p class="back"><a href="#countries">↑ Back to countries</a></p>'
@@ -196,7 +196,7 @@ function make(config,campaignFile,couponFile,css,js,now){
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 ${head}
-<style>${css}</style></head>
+<style>${css}</style><link rel="stylesheet" href="https://aliexpresscodes.github.io/Latest-Aliexpress-Promo-Codes/coupon-reports.css"></head>
 <body>${symbols}<main id="top">
 <strong><a href="${config.base}">AliExpress Promo Codes</a></strong>
 <h1>${title}</h1>
@@ -237,14 +237,14 @@ ${answers?'<h3>Which codes give the largest listed discounts?</h3>'+answers:''}
 <p>Each country table uses the Global terms except the USA table. A single code may have different discounts for new and returning customers. The <strong>#</strong> links in the Global and USA tables point to individual terms.</p>
 <p>Updated on publication and rebuilt twice daily. Check each end date before using a saved copy.</p>
 <p><a href="${config.base}coupons.json">Coupon data (JSON)</a> · <a href="${config.base}coupons.md">Coupon list (Markdown)</a> · <a href="${config.base}llms.txt">Source directory</a></p>
-${back}<footer>Independent coupon guide · <a href="#top">Back to top</a></footer></main>
+<div class="coupon-tools" dir="ltr"><a href="https://aliexpresscodes.github.io/Latest-Aliexpress-Promo-Codes/api/v1/coupons.json">API · JSON</a><a href="https://github.com/AliExpressCodes/Latest-Aliexpress-Promo-Codes/tree/main/service">MCP · Documentation</a></div>${back}<footer>Independent coupon guide · <a href="#top">Back to top</a></footer></main>
 <span id="feedback" role="status"></span>
 <script>
 const regions=${JSON.stringify(regions)},offers=${JSON.stringify(offers)};
 ${eligible.toString()}
 ${js}
 form.hidden=false;
-</script></body></html>`
+</script><script defer src="https://aliexpresscodes.github.io/Latest-Aliexpress-Promo-Codes/coupon-reports.js" data-site="tables" data-repository="AliExpressCodes/Latest-Aliexpress-Promo-Codes" data-service=""></script></body></html>`
  return {html,offers,regions,eligible,sources}
 }
 

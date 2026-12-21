@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  issues: read
   pages: write
   id-token: write
 concurrency:
@@ -25,6 +26,14 @@ jobs:
         with:
           node-version: 22
       - run: node build.cjs
+      - name: Test the API, MCP tools and community reports
+        run: |
+          node --check service/widget.js
+          node --test service/*.test.mjs
+      - name: Publish versioned feeds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node service/publish.mjs
       - name: Test IndexNow without network access
         run: node indexnow.test.cjs
       - name: Check Pages configuration
@@ -107,3 +116,9 @@ jobs:
       - name: Notify IndexNow only when published HTML changes
         if: steps.before.outputs.ready == 'true'
         run: node indexnow.cjs
+      - name: Verify public API and MCP definitions
+        run: |
+          for file in api/v1/coupons.json api/v1/mcp.json coupon-reports.js coupon-reports.css; do
+            curl -fsSL --retry 4 --retry-all-errors "https://aliexpresscodes.github.io/Latest-Aliexpress-Promo-Codes/${file}?run=$GITHUB_RUN_ID" -o "/tmp/${file##*/}"
+          done
+          node -e "const a=require('/tmp/coupons.json'),m=require('/tmp/mcp.json');if (m.tools.length!==5||a.offers.length!==a.count||a.site!=='tables') throw Error('Invalid public API');console.log(a.count,'offer terms and',m.tools.length,'tools')"

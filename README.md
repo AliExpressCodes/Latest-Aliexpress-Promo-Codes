@@ -37,3 +37,7 @@ The build publishes `coupons.json`, `coupons.md` and a project `llms.txt`. The h
 The publishing job compares HTML from the live canonical page before and after a successful deployment. If it changes (including scheduled campaign expiry), the job verifies the public key file and sends only the coupon guide URL to api.indexnow.org. The host-level verification file lives in AliExpressCodes/aliexpresscodes.github.io. Keep it in place. The feed generation timestamp does not trigger an alert.
 
 Run `node indexnow.test.cjs` for offline tests. The Actions summary shows whether a submission was skipped, accepted (200), or accepted pending validation (202). IndexNow cannot guarantee indexing. A missing previous snapshot skips notification with a warning. If delivery fails after publication, check the job log and use GSC Wizard to submit the changed URL after correcting the problem. The initial submission was made via GSC Wizard. Later direct notifications are recorded in Actions.
+
+## API & MCP
+
+[API v1](https://aliexpresscodes.github.io/Latest-Aliexpress-Promo-Codes/api/v1/coupons.json) · [MCP and checkout reports](service/README.md)
