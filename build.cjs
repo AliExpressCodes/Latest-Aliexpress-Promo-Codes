@@ -23,6 +23,7 @@ function metadata({base,updated,googleVerification},month,offers,regions){
  const head=`<title>${title}</title>
 <meta name="description" content="${description}">
 <link rel="canonical" href="${base}">
+<link rel="icon" type="image/svg+xml" href="${base}favicon.svg">
 <meta name="robots" content="index,follow,max-image-preview:large">
 ${googleVerification?`<meta name="google-site-verification" content="${googleVerification}">`:''}
 <meta property="og:locale" content="en_US">
@@ -49,6 +50,7 @@ function seoChecks(html,offers,config){
  check(schema.description===description&&schema.dateModified===config.updated,'Page details')
  check(!html.includes('noindex')&&html.includes('name="viewport"'),'Indexability')
  check(!config.googleVerification||one(/name="google-site-verification" content="([^"]+)"/g)===config.googleVerification,'Verification tag')
+ for(const [image] of html.matchAll(/<img\b[^>]*>/g))check(/\balt="[^"]+"/.test(image),'Add image description')
  const items=schema.mainEntity?.itemListElement||[]
  check(items.length===offers.length,'Incorrect number of offers')
  for(const [i,item] of items.entries()){
@@ -118,7 +120,7 @@ function make(config,campaignFile,couponFile,css,js,now){
  const {title,head}=metadata(config,month,offers,regions)
  const example=offers.find(row=>row.pool==='global'&&row.buyer==='any'&&row.rule==='gt')
  const worked=example?`<p><strong>Example for a returning customer.</strong> With a Global subtotal of $${example.min.toFixed(2)}, the $${example.off} discount for orders over $${example.min} does not apply. At $${(example.min+.01).toFixed(2)}, code <a href="#${regions[0].id}">${example.code}</a> would bring the eligible subtotal to $${(example.min+.01-example.off).toFixed(2)} before shipping and tax, if accepted.</p>`:''
- const nav=regions.map((r,i)=>link(r,`<img width="20" height="15" alt="" src="https://aliexpresscodes.github.io/aliexpress-promo-code/flags/${i?groups[i][4].toLowerCase():'global'}.svg"> ${r.name}`)).join(' · ')
+ const nav=regions.map((r,i)=>link(r,`<img width="20" height="15" aria-hidden="true" alt="${i?r.name+' flag':'Globe'}" src="https://aliexpresscodes.github.io/aliexpress-promo-code/flags/${i?groups[i][4].toLowerCase():'global'}.svg"> ${r.name}`)).join(' · ')
  const lead=regions.slice(0,2).filter(r=>peak(r.pool)).map(r=>`<strong>${r.name}:</strong> ${tier(peak(r.pool))}`).join(' &nbsp;·&nbsp; ')
  function eligible(offers,pool,total,buyer){
   return offers.filter(r=>r.pool===pool&&(r.buyer==='any'||r.buyer===buyer)&&(r.rule==='gt'?total>r.min:total>=r.min)).sort((a,b)=>b.off-a.off)
@@ -204,6 +206,7 @@ validate(result)
 seoChecks(result.html,result.offers,config)
 fs.mkdirSync('public',{recursive:true})
 fs.writeFileSync('public/index.html',result.html)
+fs.copyFileSync('favicon.svg','public/favicon.svg')
 fs.writeFileSync('public/sitemap.xml',`<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${config.base}</loc><lastmod>${config.updated}</lastmod></url></urlset>
 `)
