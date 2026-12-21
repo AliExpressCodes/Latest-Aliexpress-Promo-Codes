@@ -2,6 +2,62 @@ const fs = require('node:fs')
 const read = path => fs.readFileSync(path,'utf8')
 const config = JSON.parse(read('settings.json'))
 
+function metadata({base,updated,googleVerification},month,offers,regions){
+ const max=offers.length?Math.max(...offers.map(row=>row.off)):0
+ const title=max?`AliExpress Promo Codes for ${month} | Up to $${max} Off`:'AliExpress Promo Codes by Country | Coupon Guide'
+ const pools=[...new Set(offers.map(row=>row.pool))]
+ const scope=pools.length===2?'Global and USA':pools[0]==='usa'?'USA':'Global'
+ const description=max?`Compare ${scope} AliExpress codes for up to $${max} off. Enter your subtotal in USD, check dates and minimums, then copy a code for your account type.`:'Learn how to use AliExpress promo codes, check minimum order amounts in USD and resolve checkout errors. There are currently no active codes listed.'
+ if(!/^https:\/\/[a-z0-9.-]+\/[a-zA-Z0-9_-]+\/$/.test(base)||!/^\d{4}-\d{2}-\d{2}$/.test(updated)||new Date(updated).toISOString().slice(0,10)!==updated)throw Error('Check canonical URL or update date')
+ if(googleVerification&&!/^[A-Za-z0-9_-]+$/.test(googleVerification))throw Error('Invalid verification value')
+ const page={'@type':'CollectionPage','@id':base+'#page',url:base,name:title,description,inLanguage:'en',dateModified:updated}
+ if(offers.length){
+  const entries=offers.map((row,i)=>{
+   const region=regions.find(r=>r.pool===row.pool)
+   const customer={new:'new customers',returning:'returning customers',any:'new and returning customers'}[row.buyer]
+   return {'@type':'ListItem',position:i+1,name:`${region.name} · ${row.code} · $${row.off} off orders ${row.rule==='gt'?'over':'of at least'} $${row.min} for ${customer}`,description:`USD. ${row.start} through ${row.end} (${row.zone}). Check eligibility at checkout.`,url:base+'#'+region.id}
+  })
+  page.mainEntity={'@type':'ItemList',name:'AliExpress coupon terms by order minimum',numberOfItems:entries.length,itemListElement:entries}
+ }
+ const data=JSON.stringify({'@context':'https://schema.org',...page}).replace(/</g,'\\u003c')
+ const head=`<title>${title}</title>
+<meta name="description" content="${description}">
+<link rel="canonical" href="${base}">
+<meta name="robots" content="index,follow,max-image-preview:large">
+${googleVerification?`<meta name="google-site-verification" content="${googleVerification}">`:''}
+<meta property="og:locale" content="en_US">
+<meta property="og:type" content="website">
+<meta property="og:title" content="${title}">
+<meta property="og:description" content="${description}">
+<meta property="og:url" content="${base}">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="${title}">
+<meta name="twitter:description" content="${description}">
+<script type="application/ld+json">${data}</script>`
+ return {title,head}
+}
+
+function seoChecks(html,offers,config){
+ const check=(ok,message)=>{if(!ok)throw Error(message)}
+ const one=regex=>{const matches=[...html.matchAll(regex)];check(matches.length===1,String(regex));return matches[0][1]}
+ const canonical=one(/<link rel="canonical" href="([^"]+)">/g)
+ const title=one(/<title>([^<]+)<\/title>/g)
+ const description=one(/<meta name="description" content="([^"]+)">/g)
+ const schema=JSON.parse(one(/<script type="application\/ld\+json">([\s\S]+?)<\/script>/g))
+ check(canonical===config.base&&canonical===schema.url,'Canonical mismatch')
+ check(title===schema.name&&title===one(/<h1>([^<]+)<\/h1>/g),'Title mismatch')
+ check(schema.description===description&&schema.dateModified===config.updated,'Page details')
+ check(!html.includes('noindex')&&html.includes('name="viewport"'),'Indexability')
+ check(!config.googleVerification||one(/name="google-site-verification" content="([^"]+)"/g)===config.googleVerification,'Verification tag')
+ const items=schema.mainEntity?.itemListElement||[]
+ check(items.length===offers.length,'Incorrect number of offers')
+ for(const [i,item] of items.entries()){
+  const anchor=item.url.slice(canonical.length+1)
+  const section=html.split('id="'+anchor+'"')[1]?.split('</section>')[0]
+  check(item.name.includes(offers[i].code)&&section?.includes('data-code="'+offers[i].code+'"'),'Offer missing from table')
+ }
+}
+
 function make(config,campaignFile,couponFile,css,js,now){
  const parse=s=>s.trim().split(/\r?\n/).slice(1).filter(Boolean).map(line=>line.trim().split(','))
  const check=(ok,value)=>{if(!ok)throw Error('Invalid data: '+value)}
@@ -38,7 +94,8 @@ function make(config,campaignFile,couponFile,css,js,now){
  const regions=groups.map(([key,name,currency])=>({id:`aliexpress-${key}-coupon-codes`,name,currency,pool:key==='usa'?'usa':'global'}))
  const languages=['en','en-US','en-CA','en-GB','uk','ar','fr','es','de','it','pl','pt-BR','es-MX']
  const tier=r=>`<bdi dir="ltr">$${r.off} off ${r.rule==='gt'?'over ':''}$${r.min}${r.rule==='gte'?'+':''}</bdi>`
- const icon='<svg aria-hidden="true" width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="7" y="7" width="11" height="11" rx="2"/><path d="M13 5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h2"/></svg>'
+ const icon='<svg aria-hidden="true" width="15" height="15"><use href="#copy-icon"/></svg>'
+ const symbols='<svg style="display:none" aria-hidden="true"><symbol id="copy-icon" width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="7" y="7" width="11" height="11" rx="2"/><path d="M13 5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h2"/></symbol></svg>'
  const period=r=>date(r.start)+' – '+date(r.end)+' ('+r.zone+')'
  const code=r=>`<button type="button" class="copy" data-code="${r.code}" aria-label="Copy ${r.code}" dir="ltr"><code>${r.code}</code>${icon}</button>`
  const list=pool=>offers.filter(r=>r.pool===pool)
@@ -53,13 +110,14 @@ function make(config,campaignFile,couponFile,css,js,now){
  const section=(r,i)=>{
   const rows=list(r.pool),newRows=rows.filter(x=>x.buyer==='new'),rest=rows.filter(x=>x.buyer!=='new')
   const detail=i<2?'':`<p><strong>${groups[i][3]} · ${r.currency}</strong> &nbsp; Global offers in USD · Eligibility unconfirmed<br><span lang="${languages[i]}" dir="auto">${groups[i][9]}</span></p>`
-  const data=!rows.length?'<p>No active codes listed for this region.</p>':`<p><strong>Coupon dates:</strong> ${summary(r.pool)}</p>`+(i===0?((newRows.length?'<h3 id="new-customers">New customer codes</h3>'+table(newRows,i):'')+(rest.length?'<h3>Global discounts by order value</h3>'+table(rest,i):'')):table(rows,i))
-  return `<section><h2 id="${r.id}">AliExpress ${i===1?"USA Exclusive":r.name} Coupon Codes</h2>${detail||`<p><strong>Currency:</strong> USD · ${groups[i][9]}</p>`}${data}${back}</section>`
+  const data=!rows.length?'<p>No active codes listed for this region.</p>':`<p><strong>Coupon dates:</strong> ${summary(r.pool)}</p>`+(i===0?((newRows.length?'<h4 id="new-customers">New customer codes</h4>'+table(newRows,i):'')+(rest.length?'<h4>Global discounts by order value</h4>'+table(rest,i):'')):table(rows,i))
+  return `<section><h3 id="${r.id}">${i===0?'Global AliExpress promo codes':i===1?'USA exclusive codes':r.name+' · Global codes in USD'}</h3>${detail||`<p><strong>Currency:</strong> USD · ${groups[i][9]}</p>`}${data}${back}</section>`
  }
  const peak=pool=>list(pool).sort((a,b)=>b.off-a.off)[0]
- const max=offers.length?Math.max(...offers.map(o=>o.off)):0
  const month=now.toLocaleDateString('en-US',{month:'long',year:'numeric',timeZone:'UTC'})
- const title=`AliExpress Promo Codes &amp; Coupons ${month}${max?' – Up to $'+max+' Off':''}`
+ const {title,head}=metadata(config,month,offers,regions)
+ const example=offers.find(row=>row.pool==='global'&&row.buyer==='any'&&row.rule==='gt')
+ const worked=example?`<p><strong>Example for a returning customer.</strong> With a Global subtotal of $${example.min.toFixed(2)}, the $${example.off} discount for orders over $${example.min} does not apply. At $${(example.min+.01).toFixed(2)}, code <a href="#${regions[0].id}">${example.code}</a> would bring the eligible subtotal to $${(example.min+.01-example.off).toFixed(2)} before shipping and tax, if accepted.</p>`:''
  const nav=regions.map((r,i)=>link(r,`<img width="20" height="15" alt="" src="https://aliexpresscodes.github.io/aliexpress-promo-code/flags/${i?groups[i][4].toLowerCase():'global'}.svg"> ${r.name}`)).join(' · ')
  const lead=regions.slice(0,2).filter(r=>peak(r.pool)).map(r=>`<strong>${r.name}:</strong> ${tier(peak(r.pool))}`).join(' &nbsp;·&nbsp; ')
  function eligible(offers,pool,total,buyer){
@@ -73,21 +131,16 @@ function make(config,campaignFile,couponFile,css,js,now){
  const html=`<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${title}</title>
-<meta name="description" content="Compare AliExpress Global and USA promo codes by order amount. Browse 12 destinations, check coupon dates and copy individual codes.">
-<meta property="og:title" content="${title}">
-<meta property="og:url" content="${config.base}">
-<meta property="og:type" content="website">
-<meta property="og:description" content="Find a code by shipping destination, account type and order subtotal. Check the minimum spend and coupon dates.">
-<link rel="canonical" href="${config.base}"><style>${css}</style></head>
-<body><main id="top">
-<strong><a href="#top">AliExpress Promo Codes</a></strong>
+${head}
+<style>${css}</style></head>
+<body>${symbols}<main id="top">
+<strong><a href="${config.base}">AliExpress Promo Codes</a></strong>
 <h1>${title}</h1>
-<p><strong>Last updated:</strong> ${date(config.updated)}</p>
+<p><strong>Last edited:</strong> <time datetime="${config.updated}">${date(config.updated)}</time></p>
 <p>${lead||'There are no active offers in this guide today.'}</p>
 <p>Compare the eligible subtotal in <strong>US dollars</strong>. Select a code to copy it. <strong><a rel="sponsored" href="${shop}">Visit AliExpress ↗</a></strong> to check your discount before paying.</p>
 ${regions.slice(0,2).filter(r=>list(r.pool).length).map(r=>`<strong>${r.name} dates:</strong> ${summary(r.pool)}`).join('<br>')}
-<p style="margin-top:14px">The USA has separate codes. Other destinations show the same Global offers with local guidance. A country listing does not confirm that a coupon will work there.</p>
+<p style="margin-top:14px">Choose <a href="#${regions[1].id}">USA</a> for a US shipping address. The other country tables show <a href="#${regions[0].id}">Global codes</a> with local guidance. Check your address and item eligibility at checkout.</p>
 <nav aria-label="Page sections"><a href="#finder">Find a coupon</a> · <a href="#discounts">Biggest discounts</a> · ${calendar?'<a href="#calendar">Sale calendar</a> · ':''}<a href="#how">How to use a code</a> · <a href="#faq">FAQ</a></nav>
 <nav id="countries" aria-label="Countries"><strong>Your country:</strong> ${nav}</nav>
 <h2 id="finder">Find the Best AliExpress Code for Your Order</h2>
@@ -97,7 +150,8 @@ ${regions.slice(0,2).filter(r=>list(r.pool).length).map(r=>`<strong>${r.name} da
 <button class="go">Find my code</button> <a id="table-link" href="#${regions[0].id}">View coupon table</a>
 <output id="result" aria-live="polite"></output></form><noscript>Compare the amounts in the tables below. Select the code text to copy it manually.</noscript>
 <h2>AliExpress Coupon Codes by Country</h2>
-<p><strong>≥</strong> includes the amount shown. <strong>&gt;</strong> requires more than that amount. For example, $59.00 does not qualify for a tier marked “over $59”.</p>
+<p><strong>≥</strong> includes the amount shown. <strong>&gt;</strong> requires more than that amount. All minimums are in USD.</p>
+${worked}
 ${regions.map(section).join('\n')}
 <h2 id="discounts">Biggest discounts by offer group</h2>
 <table><thead><tr><th>Offer group</th><th>Top discount</th></tr></thead><tbody>${regions.slice(0,2).map(r=>`<tr><td>${link(r)}</td><td>${peak(r.pool)?tier(peak(r.pool)):'No current offer'}</td></tr>`).join('')}</tbody></table>
@@ -105,6 +159,10 @@ ${calendar}
 <h2 id="how">How to use an AliExpress promo code</h2>
 <ol><li>Sign in and set your shipping address on <a rel="sponsored" href="${shop}">AliExpress</a>.</li><li>Check the eligible subtotal after seller discounts, excluding shipping and tax.</li><li>Tap one code in the table, paste it in the promo code field and apply it.</li><li>Review the updated total before placing the order.</li></ol>
 <h2 id="faq">AliExpress coupon FAQ</h2>
+<h3>Why did a discount disappear after I applied a store coupon?</h3>
+<p>A store coupon can bring your eligible subtotal below the promo code minimum. Compare the final total with each discount applied separately. A larger advertised discount can leave you paying more if you add items just to qualify.</p>
+<h3>Which date applies to my order?</h3>
+<p>UTC means Coordinated Universal Time. PT means US Pacific Time. Check the time zone beside the table before ordering near midnight.</p>
 <h3>Why was my code declined?</h3><p>Check the destination, account type, eligible items and dates. A campaign can reach its redemption limit early. Try a lower tier if the subtotal changed.</p>
 <h3>Can I use the local currency amount in the calculator?</h3><p>No. All limits on this page are in USD. Check your cart in USD before comparing offers. Changing currency does not change the shipping destination.</p>
 <h3>Can I use two promo codes together?</h3><p>Try one at a time. Check whether applying it changes a store discount or a coin offer.</p>
@@ -143,9 +201,10 @@ function validate(result){
 
 const result = make(config,read('campaigns.csv'),read('coupons.csv'),read('style.css'),read('app.js'),new Date())
 validate(result)
+seoChecks(result.html,result.offers,config)
 fs.mkdirSync('public',{recursive:true})
 fs.writeFileSync('public/index.html',result.html)
 fs.writeFileSync('public/sitemap.xml',`<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${config.base}</loc></url></urlset>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${config.base}</loc><lastmod>${config.updated}</lastmod></url></urlset>
 `)
 console.log('Checked links, code tables, script syntax and thresholds for',result.regions.length,'regions and',result.offers.length,'offers.')

@@ -52,3 +52,15 @@ jobs:
           curl -fsSL --retry 4 --retry-all-errors "$PAGE_URL?revision=$GITHUB_SHA" -o page.html
           grep -q 'id="aliexpress-global-coupon-codes"' page.html
           grep -q 'id="aliexpress-usa-coupon-codes"' page.html
+          curl -fsSL --retry 4 --retry-all-errors "${PAGE_URL}sitemap.xml?revision=$GITHUB_SHA" -o sitemap.xml
+          python3 - <<'PY'
+          import json, re, os, xml.etree.ElementTree as ET
+          html = open('page.html', encoding='utf-8').read()
+          url = os.environ['PAGE_URL']
+          assert f'<link rel="canonical" href="{url}">' in html
+          assert '<meta name="google-site-verification"' in html
+          data = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', html).group(1))
+          assert data['url'] == url
+          assert ET.parse('sitemap.xml').findtext('.//{*}loc') == url
+          print('Verified canonical URL, verification tag, JSON-LD and live sitemap')
+          PY

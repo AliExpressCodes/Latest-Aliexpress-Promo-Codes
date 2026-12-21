@@ -17,3 +17,7 @@ Choose **GitHub Actions** in **Settings → Pages → Source**. Run **Build and 
 ## Build locally
 
 Run `node build.cjs` with Node 22. The script checks navigation, table rows and discount boundaries and writes the page and sitemap to `public/`. The root index.html is an initial downloadable snapshot. GitHub Actions serves the fresh build from public/. Edit build.cjs, style.css and app.js for layout and behaviour. Flags load from the original AliExpressCodes project and the December calendar from AliExpress.
+
+## Search and sharing
+
+The canonical URL, Google verification tag and editorial date come from settings.json. Keep the public verification value in place. The title, description, social metadata, examples and CollectionPage / ItemList JSON-LD use active campaign data. Country anchors share a single canonical URL. The sitemap lists that URL once. Update the editorial date after significant changes. The publishing job tests the deployed HTML and XML.
