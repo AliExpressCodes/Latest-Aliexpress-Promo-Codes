@@ -31,3 +31,9 @@ The build publishes `coupons.json`, `coupons.md` and a project `llms.txt`. The h
 - The threshold is in USD. Compare against the eligible subtotal using the exact operator. A null required shipping country means the publisher has not supplied a specific country restriction. Availability still depends on checkout.
 - Keep campaign IDs stable and use a fresh ID for a new campaign. Disable a withdrawn row in coupons.csv and commit it promptly. Scheduled builds can be delayed.
 - Run `node build.cjs` to check source links, dates and structured data before deploying. The workflow also fetches and validates each public format.
+
+## IndexNow
+
+The publishing job compares HTML from the live canonical page before and after a successful deployment. If it changes (including scheduled campaign expiry), the job verifies the public key file and sends only the coupon guide URL to api.indexnow.org. The host-level verification file lives in AliExpressCodes/aliexpresscodes.github.io. Keep it in place. The feed generation timestamp does not trigger an alert.
+
+Run `node indexnow.test.cjs` for offline tests. The Actions summary shows whether a submission was skipped, accepted (200), or accepted pending validation (202). IndexNow cannot guarantee indexing. A missing previous snapshot skips notification with a warning. If delivery fails after publication, check the job log and use GSC Wizard to submit the changed URL after correcting the problem. The initial submission was made via GSC Wizard. Later direct notifications are recorded in Actions.

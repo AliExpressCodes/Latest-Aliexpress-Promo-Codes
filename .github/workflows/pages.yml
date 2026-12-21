@@ -25,6 +25,8 @@ jobs:
         with:
           node-version: 22
       - run: node build.cjs
+      - name: Test IndexNow without network access
+        run: node indexnow.test.cjs
       - name: Check Pages configuration
         id: pages
         env:
@@ -42,6 +44,20 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Capture the previous live coupon page
+        id: before
+        run: |
+          if curl -fsSL --max-time 20 --retry 2 "https://aliexpresscodes.github.io/Latest-Aliexpress-Promo-Codes/?before=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" -o previous.html && grep -q 'id="aliexpress-global-coupon-codes"' previous.html; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Previous page unavailable. Skipping the IndexNow comparison."
+          fi
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4
@@ -49,10 +65,10 @@ jobs:
         env:
           PAGE_URL: ${{ steps.deployment.outputs.page_url }}
         run: |
-          curl -fsSL --retry 4 --retry-all-errors "$PAGE_URL?revision=$GITHUB_SHA" -o page.html
+          curl -fsSL --retry 4 --retry-all-errors "$PAGE_URL?revision=$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" -o page.html
           grep -q 'id="aliexpress-global-coupon-codes"' page.html
           grep -q 'id="aliexpress-usa-coupon-codes"' page.html
-          curl -fsSL --retry 4 --retry-all-errors "${PAGE_URL}sitemap.xml?revision=$GITHUB_SHA" -o sitemap.xml
+          curl -fsSL --retry 4 --retry-all-errors "${PAGE_URL}sitemap.xml?revision=$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" -o sitemap.xml
           python3 - <<'PY'
           import json, re, os, xml.etree.ElementTree as ET
           html = open('page.html', encoding='utf-8').read()
@@ -69,7 +85,7 @@ jobs:
           PAGE_URL: ${{ steps.deployment.outputs.page_url }}
         run: |
           for file in coupons.json coupons.md llms.txt; do
-            curl -fsSL --retry 4 --retry-all-errors "${PAGE_URL}${file}?revision=$GITHUB_SHA" -o "$file"
+            curl -fsSL --retry 4 --retry-all-errors "${PAGE_URL}${file}?revision=$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" -o "$file"
           done
           python3 - <<'PY'
           import json, os
@@ -88,3 +104,6 @@ jobs:
               assert '<tr id="'+offer['id']+'">' in html
           print('Live coupon rules:',data['offer_count'],'distinct codes:',data['unique_code_count'])
           PY
+      - name: Notify IndexNow only when published HTML changes
+        if: steps.before.outputs.ready == 'true'
+        run: node indexnow.cjs
