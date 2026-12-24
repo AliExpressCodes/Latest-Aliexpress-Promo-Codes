@@ -150,7 +150,9 @@ function make(config,campaignFile,couponFile,css,js,now){
  ['mexico','Mexico','MXN','México','MX','Descuento y pedido mínimo','Código','Clientes nuevos','Clientes habituales','Los importes son en USD, no en pesos mexicanos. Verifica el descuento antes de pagar.']
  ]
  const regions=groups.map(([key,name,currency])=>({id:`aliexpress-${key}-coupon-codes`,name,currency,pool:key==='usa'?'usa':'global'}))
- const languages=['en','en-US','en-CA','en-GB','uk','ar','fr','es','de','it','pl','pt-BR','es-MX']
+ const languages=['en','en-US','en-CA','en-GB','uk-UA','ar-SA','fr-FR','es-ES','de-DE','it-IT','pl-PL','pt-BR','es-MX']
+ const guideBase='https://aliexpresscodes.github.io/aliexpress-promo-code/'
+ const guideLink=(locale,label)=>`<a href="${guideBase}${locale==='en'?'':locale+'/'}" hreflang="${locale}">${label}</a>`
  const tier=r=>`<bdi dir="ltr">$${r.off} off ${r.rule==='gt'?'over ':''}$${r.min}${r.rule==='gte'?'+':''}</bdi>`
  const icon='<svg aria-hidden="true" width="15" height="15"><use href="#copy-icon"/></svg>'
  const symbols='<svg style="display:none" aria-hidden="true"><symbol id="copy-icon" width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="7" y="7" width="11" height="11" rx="2"/><path d="M13 5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h2"/></symbol></svg>'
@@ -164,12 +166,15 @@ function make(config,campaignFile,couponFile,css,js,now){
   return `<table lang="${languages[i]}" dir="${i===5?'rtl':'ltr'}" aria-label="${regions[i].name} USD"><thead><tr><th scope="col">${first}</th><th scope="col">${second}</th></tr></thead><tbody>`+rows.map(o=>`<tr${i<2?' id="'+o.anchor+'"':''}><td><strong>${i<4?tier(o):`<bdi dir="ltr">−$${o.off} &nbsp;·&nbsp; ${o.rule==='gte'?'≥':'&gt;'} $${o.min}</bdi>`}</strong>${o.buyer==='any'?'':`<small>${o.buyer==='new'?`<span class="new">${n}</span>`:r}</small>`}${multipleDates?`<small>${period(o)}</small>`:''}</td><td>${code(o)}${i<2?` <a class="permalink" href="#${o.anchor}" aria-label="Link to ${o.code} terms">#</a>`:''}<div data-report="${o.campaign}:${o.code}:${o.buyer}"></div></td></tr>`).join('')+'</tbody></table>'
  }
  const link=(r,label=r.name)=>`<a href="#${r.id}">${label}</a>`
- const back='<p class="back"><a href="#countries">↑ Back to countries</a></p>'
+ const back='<a href="#countries">↑ Back to countries</a>'
  const section=(r,i)=>{
   const rows=list(r.pool),newRows=rows.filter(x=>x.buyer==='new'),rest=rows.filter(x=>x.buyer!=='new')
   const detail=i<2?'':`<p><strong>${groups[i][3]} · ${r.currency}</strong> &nbsp; Global offers in USD · Eligibility unconfirmed<br><span lang="${languages[i]}" dir="auto">${groups[i][9]}</span></p>`
   const data=!rows.length?'<p>No active codes listed for this region.</p>':`<p><strong>Coupon dates:</strong> ${summary(r.pool)}</p>`+(i===0?((newRows.length?'<h4 id="new-customers">New customer codes</h4>'+table(newRows,i):'')+(rest.length?'<h4>Global discounts by order value</h4>'+table(rest,i):'')):table(rows,i))
-  return `<section><h3 id="${r.id}">${i===0?'Global AliExpress promo codes':i===1?'USA exclusive codes':r.name+' · Global codes in USD'}</h3>${detail||`<p><strong>Currency:</strong> USD · ${groups[i][9]}</p>`}${data}${back}</section>`
+  const guides=languages[i]==='en-CA'
+   ? guideLink('en-CA','Canada · English')+' · '+guideLink('fr-CA','Canada · Français')
+   : guideLink(languages[i],r.name+' coupon guide')
+  return `<section><h3 id="${r.id}">${i===0?'Global AliExpress promo codes':i===1?'USA exclusive codes':r.name+' · Global codes in USD'}</h3>${detail||`<p><strong>Currency:</strong> USD · ${groups[i][9]}</p>`}${data}<p class="back">${guides} · ${back}</p></section>`
  }
  const peak=pool=>list(pool).sort((a,b)=>b.off-a.off)[0]
  const month=now.toLocaleDateString('en-US',{month:'long',year:'numeric',timeZone:'UTC'})
@@ -237,7 +242,7 @@ ${answers?'<h3>Which codes give the largest listed discounts?</h3>'+answers:''}
 <p>Each country table uses the Global terms except the USA table. A single code may have different discounts for new and returning customers. The <strong>#</strong> links in the Global and USA tables point to individual terms.</p>
 <p>Updated on publication and rebuilt twice daily. Check each end date before using a saved copy.</p>
 <p><a href="${config.base}coupons.json">Coupon data (JSON)</a> · <a href="${config.base}coupons.md">Coupon list (Markdown)</a> · <a href="${config.base}llms.txt">Source directory</a></p>
-<div class="coupon-tools" dir="ltr"><a href="https://aliexpresscodes.github.io/Latest-Aliexpress-Promo-Codes/api/v1/coupons.json">API · JSON</a><a href="https://github.com/AliExpressCodes/Latest-Aliexpress-Promo-Codes/tree/main/service">MCP · Documentation</a></div>${back}<footer>Independent coupon guide · <a href="#top">Back to top</a></footer></main>
+<div class="coupon-tools" dir="ltr"><a href="https://aliexpresscodes.github.io/Latest-Aliexpress-Promo-Codes/api/v1/coupons.json">API · JSON</a><a href="https://github.com/AliExpressCodes/Latest-Aliexpress-Promo-Codes/tree/main/service">MCP · Documentation</a></div><p class="back">${back}</p><footer>Independent coupon guide · <a href="#top">Back to top</a></footer></main>
 <span id="feedback" role="status"></span>
 <script>
 const regions=${JSON.stringify(regions)},offers=${JSON.stringify(offers)};
@@ -276,6 +281,7 @@ function validate(result){
  assert(regions[0].pool==='global','Default group')
  for(const region of regions){
   const part=html.split('id="'+region.id+'"')[1].split('</section>')[0]
+  assert(part.includes('<a href="https://aliexpresscodes.github.io/aliexpress-promo-code/'),'Missing guide for '+region.name)
   const rows=offers.filter(o=>o.pool===region.pool)
   assert(rows.length===(part.match(/data-code=/g)||[]).length,region.name)
   for(const {code} of rows)assert(part.includes('data-code="'+code+'"'),code)
